@@ -42,6 +42,12 @@ class ImageEngine:
 
         self.pipe.to(self.device)
 
+        # Disable safety checker for research/testing
+        if hasattr(self.pipe, 'safety_checker'):
+            self.pipe.safety_checker = None
+        if hasattr(self.pipe, 'feature_extractor'):
+            self.pipe.feature_extractor = None
+
         # Optimizations
         try:
             if self.device == "cuda":
