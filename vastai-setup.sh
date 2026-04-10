@@ -60,7 +60,7 @@ python3 -c "
 import torch
 if torch.cuda.is_available():
     name = torch.cuda.get_device_name(0)
-    mem = round(torch.cuda.get_device_properties(0).total_mem / (1024**3), 1)
+    mem = round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 1)
     print(f'  GPU: {name} ({mem} GB VRAM)')
 else:
     print('  No GPU detected - running on CPU')
