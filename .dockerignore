@@ -1,0 +1,7 @@
+venv/
+vendor/
+models/
+outputs/
+__pycache__/
+*.pyc
+.git/
