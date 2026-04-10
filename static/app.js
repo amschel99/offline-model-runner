@@ -191,10 +191,11 @@ async function generateImage(prompt) {
     chatInput.value = ""; chatInput.style.height = "auto";
     const ad = appendMessage("assistant", "");
     const td = ad.querySelector(".message-text");
-    td.innerHTML = thinkingHTML() + '<p style="color:var(--text-muted);font-size:12px;margin-top:8px;">Generating image... this may take a few minutes on CPU.</p>';
+    td.innerHTML = thinkingHTML() + '<p style="color:var(--text-muted);font-size:12px;margin-top:8px;">Generating image...</p>';
     isGenerating = true; btnSend.disabled = true;
     const seed = $("img-seed").value;
     try {
+        // Start generation
         const res = await fetch("/api/generate/image", {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -204,11 +205,33 @@ async function generateImage(prompt) {
                 seed: seed ? parseInt(seed) : null,
             }),
         });
-        const data = await res.json();
-        if (data.status === "ok") {
-            td.innerHTML = `<div class="generated-image"><img src="/outputs/${data.filename}" alt="${esc(prompt)}"></div>
-                <div class="image-meta">${data.width}x${data.height} | ${data.steps} steps | CFG ${data.guidance_scale} | Seed ${data.seed} | ${data.time_seconds}s</div>`;
-        } else { td.innerHTML = errHTML(data.error); }
+        const startData = await res.json();
+
+        if (startData.status === "started") {
+            // Poll for result
+            const jobId = startData.job_id;
+            let elapsed = 0;
+            while (true) {
+                await new Promise(r => setTimeout(r, 2000));
+                elapsed += 2;
+                td.innerHTML = thinkingHTML() + `<p style="color:var(--text-muted);font-size:12px;margin-top:8px;">Generating image... ${elapsed}s</p>`;
+                try {
+                    const pollRes = await fetch(`/api/generate/image/status/${jobId}`);
+                    const data = await pollRes.json();
+                    if (data.status === "ok") {
+                        td.innerHTML = `<div class="generated-image"><img src="/outputs/${data.filename}" alt="${esc(prompt)}"></div>
+                            <div class="image-meta">${data.width}x${data.height} | ${data.steps} steps | CFG ${data.guidance_scale} | Seed ${data.seed} | ${data.time_seconds}s</div>`;
+                        break;
+                    } else if (data.status === "error") {
+                        td.innerHTML = errHTML(data.error);
+                        break;
+                    }
+                    // status is "generating" - keep polling
+                } catch { /* keep polling */ }
+            }
+        } else if (startData.status === "error") {
+            td.innerHTML = errHTML(startData.error);
+        }
     } catch (err) { td.innerHTML = errHTML(err.message); }
     isGenerating = false; btnSend.disabled = false; chatInput.focus();
     chatMessages.scrollTop = chatMessages.scrollHeight;

@@ -446,26 +446,52 @@ def completions():
 
 # ===================== Image Generation API =====================
 
+# Store for async generation results
+_generation_jobs = {}
+
 @app.route("/api/generate/image", methods=["POST"])
 def generate_image():
+    """Start image generation in background, return job_id."""
     if engine is None or engine_type != MODEL_TYPE_IMAGE:
         return jsonify({"error": "No image model loaded"}), 503
     data = request.json
     if not data.get("prompt"):
         return jsonify({"error": "No prompt provided"}), 400
-    try:
-        result = engine.generate(
-            prompt=data["prompt"],
-            negative_prompt=data.get("negative_prompt", ""),
-            steps=data.get("steps", DEFAULT_IMAGE_STEPS),
-            width=data.get("width", DEFAULT_IMAGE_WIDTH),
-            height=data.get("height", DEFAULT_IMAGE_HEIGHT),
-            guidance_scale=data.get("guidance_scale", DEFAULT_IMAGE_CFG),
-            seed=data.get("seed"),
-        )
-        return jsonify({"status": "ok", **result})
-    except Exception as e:
-        return jsonify({"status": "error", "error": str(e)}), 500
+
+    import uuid
+    job_id = uuid.uuid4().hex[:8]
+    _generation_jobs[job_id] = {"status": "generating"}
+
+    def run_generation():
+        try:
+            result = engine.generate(
+                prompt=data["prompt"],
+                negative_prompt=data.get("negative_prompt", ""),
+                steps=data.get("steps", DEFAULT_IMAGE_STEPS),
+                width=data.get("width", DEFAULT_IMAGE_WIDTH),
+                height=data.get("height", DEFAULT_IMAGE_HEIGHT),
+                guidance_scale=data.get("guidance_scale", DEFAULT_IMAGE_CFG),
+                seed=data.get("seed"),
+            )
+            _generation_jobs[job_id] = {"status": "ok", **result}
+        except Exception as e:
+            _generation_jobs[job_id] = {"status": "error", "error": str(e)}
+
+    thread = threading.Thread(target=run_generation, daemon=True)
+    thread.start()
+    return jsonify({"status": "started", "job_id": job_id})
+
+
+@app.route("/api/generate/image/status/<job_id>", methods=["GET"])
+def image_status(job_id):
+    """Poll for image generation result."""
+    job = _generation_jobs.get(job_id)
+    if not job:
+        return jsonify({"status": "not_found"}), 404
+    if job["status"] in ("ok", "error"):
+        result = _generation_jobs.pop(job_id)
+        return jsonify(result)
+    return jsonify(job)
 
 
 # ===================== Audio API =====================
